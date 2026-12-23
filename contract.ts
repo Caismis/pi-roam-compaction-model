@@ -42,14 +42,34 @@ export const FIRST_CUSTOM_THRESHOLD: CustomThresholdSettings = {
 	percent: 80,
 };
 
+const CompactionSettingsV1 = obj({
+	mode: CompactionMode,
+	model: union([ModelChoice, nul()]),
+	reasons: arr(CompactionReason),
+});
+type CompactionSettingsV1 = Static<typeof CompactionSettingsV1>;
+
+const CompactionSettingsFieldsV1 = {
+	mode: opt(CompactionMode),
+	model: opt(union([ModelChoice, nul()])),
+	reasons: opt(arr(CompactionReason)),
+};
+
 export const CompactionSettings = obj({
 	mode: CompactionMode,
 	model: union([ModelChoice, nul()]),
 	reasons: arr(CompactionReason),
-	// Optional in the stored schema so settings saved before 0.2.0 still validate; filled by `withCustomThreshold`.
 	customThreshold: opt(CustomThresholdSettings),
 });
 export type CompactionSettings = Static<typeof CompactionSettings>;
+
+export const CompactionSettingsFields = {
+	mode: opt(CompactionMode),
+	model: opt(union([ModelChoice, nul()])),
+	reasons: opt(arr(CompactionReason)),
+	customThreshold: opt(CustomThresholdSettings),
+};
+export type CompactionSettingsFields = Partial<CompactionSettings>;
 
 export type ResolvedCompactionSettings = CompactionSettings & { customThreshold: CustomThresholdSettings };
 
@@ -64,6 +84,12 @@ export function withCustomThreshold(settings: CompactionSettings): ResolvedCompa
 	};
 }
 
+/** Drops `customThreshold` for a version 1 reader. */
+export function withoutCustomThreshold(settings: CompactionSettings): CompactionSettingsV1 {
+	const { customThreshold: _omitted, ...rest } = settings;
+	return rest;
+}
+
 /** Migration from stored-settings version 1 (no `customThreshold` field) to version 2. */
 export function migrateStoredSettings(old: unknown, from: number): CompactionSettings {
 	if (from > 1) return withCustomThreshold(old as CompactionSettings);
@@ -75,30 +101,25 @@ export function migrateStoredSettings(old: unknown, from: number): CompactionSet
 	});
 }
 
-export const CompactionSettingsFields = {
-	mode: opt(CompactionMode),
-	model: opt(union([ModelChoice, nul()])),
-	reasons: opt(arr(CompactionReason)),
-	customThreshold: opt(CustomThresholdSettings),
-};
-export type CompactionSettingsFields = Partial<CompactionSettings>;
-
-export const FIRST_SETTINGS: CompactionSettings = {
+const FIRST_SETTINGS_V1: CompactionSettingsV1 = {
 	mode: "follow-main",
 	model: null,
 	reasons: ["manual", "threshold", "overflow"],
+};
+
+export const FIRST_SETTINGS: CompactionSettings = {
+	...FIRST_SETTINGS_V1,
 	customThreshold: { ...FIRST_CUSTOM_THRESHOLD },
 };
 
-/** One seeded settings value at Pi, inherited by sessions below it. */
-export const CompactionSettingsKind = compactionPlugin.thing("settings", {
+const baseKind = compactionPlugin.thing("settings", {
 	version: 1,
 	make: { atLeast: { people: editor, agents: admin } },
 	override: true,
 	appliesOnlyBelow: true,
-	state: { settings: CompactionSettings },
+	state: { settings: CompactionSettingsV1 },
 	methods: {
-		setFields: method(obj(CompactionSettingsFields), CompactionSettings),
+		setFields: method(obj(CompactionSettingsFieldsV1), CompactionSettingsV1),
 	},
 	ticks: {
 		read: { label: messages.message("tickRead"), gives: ["settings"], atLeast: viewer },
@@ -108,8 +129,23 @@ export const CompactionSettingsKind = compactionPlugin.thing("settings", {
 			atLeast: { people: editor, agents: admin },
 		},
 	},
-	input: obj({ settings: CompactionSettings }),
-	seed: { name: "Compaction model", input: { settings: FIRST_SETTINGS } },
+	input: obj({ settings: CompactionSettingsV1 }),
+	seed: { name: "Compaction model", input: { settings: FIRST_SETTINGS_V1 } },
 });
+
+/**
+ * One seeded settings value at Pi, inherited by sessions below it. Version 2 adds optional `customThreshold`; version 1
+ * stays in its history (and in `accepts` on the server) so holders of older references keep working.
+ */
+export const CompactionSettingsKind = baseKind.evolve(
+	(editor) =>
+		editor
+			.state("settings", CompactionSettings)
+			.method("setFields", obj(CompactionSettingsFields), CompactionSettings),
+	{
+		input: obj({ settings: CompactionSettings }),
+		seed: { name: "Compaction model", input: { settings: FIRST_SETTINGS } },
+	},
+);
 
 export type CompactionSettingsId = import("@earendil-works/pi-roam/v1").IdOf<typeof CompactionSettingsKind>;

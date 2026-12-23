@@ -8,6 +8,7 @@ import {
 	FIRST_SETTINGS,
 	migrateStoredSettings,
 	withCustomThreshold,
+	withoutCustomThreshold,
 } from "./contract.ts";
 import { compactionPlugin } from "./plugin.ts";
 
@@ -21,6 +22,19 @@ const StoredSettings = compactionPlugin.thingValue(CompactionSettingsKind, "stor
 export default defineFacet((host) => {
 	thingServer(host, CompactionSettingsKind, {
 		values: [StoredSettings],
+		accepts: {
+			1: {
+				state: {
+					settings: (current) => withoutCustomThreshold(current),
+				},
+				methods: {
+					setFields: {
+						args: (old) => ({ ...old }),
+						result: (current) => withoutCustomThreshold(current),
+					},
+				},
+			},
+		},
 		implement: ({ thing, self }) => {
 			const stored = StoredSettings.at(self, thing);
 			return {
