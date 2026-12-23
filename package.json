@@ -1,0 +1,56 @@
+{
+	"name": "pi-roam-compaction-model",
+	"version": "0.1.0",
+	"description": "Choose a dedicated Pi Roam compaction model with automatic fallback to the conversation's main model.",
+	"license": "MIT",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/Caismis/pi-roam-compaction-model.git"
+	},
+	"homepage": "https://github.com/Caismis/pi-roam-compaction-model#readme",
+	"bugs": {
+		"url": "https://github.com/Caismis/pi-roam-compaction-model/issues"
+	},
+	"type": "module",
+	"exports": {
+		"./contract": "./contract.ts",
+		"./package.json": "./package.json"
+	},
+	"files": [
+		"*.ts",
+		"*.tsx",
+		"plugin.json",
+		"README.md",
+		"CHANGELOG.md",
+		"LICENSE"
+	],
+	"engines": {
+		"node": ">=26.15.1"
+	},
+	"keywords": [
+		"pi-roam",
+		"pi-roam-plugin",
+		"compaction",
+		"context-compaction",
+		"model-router"
+	],
+	"peerDependencies": {
+		"@earendil-works/pi-roam": "^1.10.0"
+	},
+	"devDependencies": {
+		"@biomejs/biome": "2.3.5",
+		"@earendil-works/pi-roam": "1.11.0",
+		"@testing-library/dom": "10.4.2",
+		"@testing-library/user-event": "14.6.14",
+		"@types/node": "22.19.19",
+		"jsdom": "31.0.1",
+		"typescript": "7.1.1-rc"
+	},
+	"scripts": {
+		"format": "biome check --write .",
+		"check": "tsc -p . && biome check --error-on-warnings . && pi-roam plugin check .",
+		"test": "node --disable-warning=ExperimentalWarning --import @earendil-works/pi-roam/v1/testing/register --test --test-timeout=120000 \"test/*.test.ts\"",
+		"test:page": "node --disable-warning=ExperimentalWarning --import @earendil-works/pi-roam/v1/testing/page --test --test-timeout=120000 --test-force-exit \"test/*.test.tsx\"",
+		"prepublishOnly": "npm run check && npm test && npm run test:page"
+	}
+}

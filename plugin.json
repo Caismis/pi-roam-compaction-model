@@ -1,0 +1,9 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "compaction.roam",
+	"version": "0.1.0",
+	"title": "Compaction Model",
+	"description": "Route context compaction to a dedicated model, with automatic fallback to the conversation's main model.",
+	"icon": "compress",
+	"requires": ["pi.providers", "pi.preferences"]
+}
