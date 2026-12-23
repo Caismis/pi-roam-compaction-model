@@ -64,6 +64,17 @@ export function withCustomThreshold(settings: CompactionSettings): ResolvedCompa
 	};
 }
 
+/** Migration from stored-settings version 1 (no `customThreshold` field) to version 2. */
+export function migrateStoredSettings(old: unknown, from: number): CompactionSettings {
+	if (from > 1) return withCustomThreshold(old as CompactionSettings);
+	const legacy = (old ?? {}) as Partial<CompactionSettings>;
+	return withCustomThreshold({
+		mode: legacy.mode ?? "follow-main",
+		model: legacy.model ?? null,
+		reasons: legacy.reasons ?? ["manual", "threshold", "overflow"],
+	});
+}
+
 export const CompactionSettingsFields = {
 	mode: opt(CompactionMode),
 	model: opt(union([ModelChoice, nul()])),

@@ -2,13 +2,20 @@
 
 import { defineFacet } from "@earendil-works/pi-roam/v1";
 import { thingServer } from "@earendil-works/pi-roam/v1/server";
-import { CompactionSettings, CompactionSettingsKind, FIRST_SETTINGS, withCustomThreshold } from "./contract.ts";
+import {
+	CompactionSettings,
+	CompactionSettingsKind,
+	FIRST_SETTINGS,
+	migrateStoredSettings,
+	withCustomThreshold,
+} from "./contract.ts";
 import { compactionPlugin } from "./plugin.ts";
 
 const StoredSettings = compactionPlugin.thingValue(CompactionSettingsKind, "stored-settings", {
-	version: 1,
+	version: 2,
 	schema: CompactionSettings,
 	empty: FIRST_SETTINGS,
+	migrate: migrateStoredSettings,
 });
 
 export default defineFacet((host) => {
