@@ -191,6 +191,48 @@ describe("routeCompaction", () => {
 		);
 		assert.deepEqual(warnings, []);
 	});
+
+	it("warns unavailable when a non-in-use model's provider is not held with Use", async () => {
+		const { api, faux } = harness();
+		const settings = { ...DEDICATED, model: { ...CHOICE, model: ids.model("not-in-use") } };
+		const warnings: string[] = [];
+		const deps = {
+			workspace: () => ids.workspace("ws") as never,
+			provider: () => undefined,
+			code: () => undefined,
+		};
+		const result = await routeCompaction(INPUT, api, context, settings, (message) => warnings.push(message), deps);
+		assert.equal(result, undefined);
+		assert.equal(faux.state.callCount, 0);
+		assert.match(warnings[0] ?? "", /unavailable/);
+	});
+
+	it("falls back when a non-in-use model's request code fails to load", async () => {
+		const { api, faux } = harness();
+		const settings = { ...DEDICATED, model: { ...CHOICE, model: ids.model("not-in-use") } };
+		const warnings: string[] = [];
+		const held = {
+			thing: CHOICE.provider,
+			kind: "test.provider" as never,
+			granted: new Set(["use"]),
+			ref: { authorize: async () => ({ auth: {} }) },
+		} as never;
+		const deps = {
+			workspace: () => ids.workspace("ws") as never,
+			provider: () => held,
+			code: () =>
+				({
+					kind: "test.provider",
+					load: async () => {
+						throw new Error("request code load failed");
+					},
+				}) as never,
+		};
+		const result = await routeCompaction(INPUT, api, context, settings, (message) => warnings.push(message), deps);
+		assert.equal(result, undefined);
+		assert.equal(faux.state.callCount, 0);
+		assert.match(warnings[0] ?? "", /failed; using the main model\. request code load failed/);
+	});
 });
 
 describe("native transcript shape", () => {

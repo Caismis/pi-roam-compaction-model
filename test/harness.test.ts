@@ -5,18 +5,24 @@ import { join } from "node:path";
 import { afterEach, beforeEach, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { BACKGROUND_CONTEXT as context, idOf, PI_WORKSPACE, ThingsList } from "@earendil-works/pi-roam/v1";
+import type { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
 import {
+	ids,
+	owner,
 	TEST_MODEL_PROVIDER,
 	type TestHarness,
 	type TestServer,
 	testHarness,
+	testModelProvider,
 	testServer,
 } from "@earendil-works/pi-roam/v1/testing";
 import { fauxAssistantMessage } from "@earendil-works/pi-roam/v1/worker";
 import { type HeldThing, SessionSettings } from "@earendil-works/pi-roam/v1/worker/harness";
 import { CompactionSettingsKind } from "../contract.ts";
+import { type LoggedRequest, REQUEST_LOG } from "./fixtures/request-code/worker.ts";
 
 const SOURCE = fileURLToPath(new URL("../", import.meta.url));
+const REQUEST_CODE_FIXTURE = fileURLToPath(new URL("./fixtures/request-code", import.meta.url));
 let root: string;
 
 let server: TestServer;
@@ -28,8 +34,8 @@ beforeEach(async () => {
 		filter: (source) =>
 			!source.includes("node_modules") && !source.includes(`${join(SOURCE, "test")}`) && !source.includes(".git"),
 	});
-	server = await testServer({ plugins: [root, TEST_MODEL_PROVIDER] }, context);
-	harness = await testHarness(server, { plugins: [root] }, context);
+	server = await testServer({ plugins: [root, TEST_MODEL_PROVIDER, REQUEST_CODE_FIXTURE] }, context);
+	harness = await testHarness(server, { plugins: [root, REQUEST_CODE_FIXTURE] }, context);
 });
 afterEach(async () => {
 	try {
@@ -40,11 +46,7 @@ afterEach(async () => {
 	}
 });
 
-it("uses the configured model through a real Durable compaction task", async () => {
-	const published = await harness.host.registry(SessionSettings, context);
-	const session = published.value;
-	assert.ok(session?.known && session.model);
-	const provider = session.model.provider;
+async function setDedicated(model: Pick<ModelChoice, "provider" | "model">, thinking: ModelChoice["thinking"]) {
 	const configured = await server.host.root(async (ctx) => {
 		const listed = await ctx.get(ThingsList, {
 			workspace: PI_WORKSPACE,
@@ -59,7 +61,7 @@ it("uses the configured model through a real Durable compaction task", async () 
 		assert.ok(thing);
 		const settings = await ctx.get(CompactionSettingsKind.contract, { workspace: PI_WORKSPACE, thing });
 		await settings.setFields!(
-			{ mode: "dedicated", model: { provider, model: session.model!.model, thinking: "low" }, reasons: ["manual"] },
+			{ mode: "dedicated", model: { provider: model.provider, model: model.model, thinking }, reasons: ["manual"] },
 			ctx,
 		);
 		return thing;
@@ -68,10 +70,23 @@ it("uses the configured model through a real Durable compaction task", async () 
 		configured,
 		(held) => {
 			const settings = (held as unknown as HeldThing<typeof CompactionSettingsKind>).ref.settings?.value;
-			return settings?.mode === "dedicated" && settings.model?.provider === provider;
+			return (
+				settings?.mode === "dedicated" &&
+				settings.model?.provider === model.provider &&
+				settings.model.model === model.model &&
+				settings.model.thinking === thinking
+			);
 		},
 		context,
 	);
+}
+
+it("uses the configured model through a real Durable compaction task", async () => {
+	const published = await harness.host.registry(SessionSettings, context);
+	const session = published.value;
+	assert.ok(session?.known && session.model);
+	const provider = session.model.provider;
+	await setDedicated({ provider, model: session.model.model }, "low");
 
 	harness.respond([fauxAssistantMessage("The main model answered.")]);
 	assert.equal((await harness.ask("Keep the release checklist.", context)).status, "done");
@@ -87,4 +102,69 @@ it("uses the configured model through a real Durable compaction task", async () 
 	// Read the wrapped user entry without depending on a UI renderer or a provider's metadata.
 	const text = JSON.stringify(view.messages);
 	assert.match(text, /Dedicated model wrote this summary/);
+});
+
+it("uses a dedicated model on another provider that is not in `api.models`", async () => {
+	const by = await owner(server, context);
+	const second = await testModelProvider(
+		server,
+		{ workspace: harness.workspace, by, script: ["unused"], name: "Second Faux" },
+		context,
+	);
+	await harness.held(second, (held) => held.granted.has("use") || held.granted.has("authorize"), context);
+
+	await setDedicated({ provider: second, model: ids.model("faux-thinking") }, "high");
+
+	// `ask` waits for the agent's held things and parts to be applied and ready, so the interface part has `second`.
+	harness.respond([fauxAssistantMessage("Main model answered the earlier turn.")]);
+	assert.equal((await harness.ask("Earlier work on the checklist.", context)).status, "done");
+
+	const store = globalThis as unknown as Record<string, LoggedRequest[]>;
+	store[REQUEST_LOG] = [];
+	const { durable } = await harness.harness(context);
+	const conversation = await durable.root(context);
+	await conversation.configure({ compaction: { keepRecentTokens: 0 } }, context);
+
+	harness.respond([fauxAssistantMessage("Main model should not write this summary.")]);
+	const task = await conversation.compact(undefined, context);
+	const settled = await durable.waitForTask(task, context);
+	assert.equal(settled.state.outcome.status, "completed");
+
+	const view = await conversation.context(context);
+	const text = JSON.stringify(view.messages);
+	assert.match(text, /Summary from faux-thinking/);
+	assert.doesNotMatch(text, /Main model should not write this summary/);
+
+	const logged = store[REQUEST_LOG] ?? [];
+	assert.equal(logged.length, 1);
+	assert.equal(logged[0]?.id, "faux-thinking");
+	assert.equal(logged[0]?.reasoning, "high");
+	assert.equal(logged[0]?.cacheRetention, "none");
+	assert.equal(logged[0]?.apiKey, "test");
+});
+
+it("falls back to the main model when a non-in-use dedicated model is not offered", async () => {
+	const published = await harness.host.registry(SessionSettings, context);
+	const session = published.value;
+	assert.ok(session?.known && session.model);
+	const provider = session.model.provider;
+
+	await setDedicated({ provider, model: ids.model("no-such-model") }, "off");
+
+	harness.respond([fauxAssistantMessage("Main model answered.")]);
+	assert.equal((await harness.ask("Keep the release checklist.", context)).status, "done");
+	const { durable } = await harness.harness(context);
+	const conversation = await durable.root(context);
+	await conversation.configure({ compaction: { keepRecentTokens: 0 } }, context);
+
+	const store = globalThis as unknown as Record<string, LoggedRequest[]>;
+	store[REQUEST_LOG] = [];
+	harness.respond([fauxAssistantMessage("Main model fallback summary.")]);
+	const task = await conversation.compact(undefined, context);
+	const settled = await durable.waitForTask(task, context);
+	assert.equal(settled.state.outcome.status, "completed");
+
+	const view = await conversation.context(context);
+	assert.match(JSON.stringify(view.messages), /Main model fallback summary/);
+	assert.deepEqual(store[REQUEST_LOG], []);
 });

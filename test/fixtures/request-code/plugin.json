@@ -1,0 +1,8 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "test.request-code",
+	"version": "0.1.0",
+	"title": "Test request code",
+	"description": "Serves ModelProviderCode on a test worker without the providers plugin's worker facet.",
+	"icon": "compress"
+}

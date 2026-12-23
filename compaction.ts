@@ -1,16 +1,14 @@
 // Dedicated-model summarization. Range selection, summary placement, and fallback are Durable's native compaction flow.
 
 import type { Context } from "@earendil-works/pi-roam/v1";
-import {
-	type Api,
-	type AssistantMessage,
-	type CompactionHooks,
-	DEFAULT_COMPACTION_POLICY,
-	type HookApi,
-	type Message,
-	type Model,
-} from "@earendil-works/pi-roam/v1/worker";
+import type { AssistantMessage, CompactionHooks, HookApi, Message } from "@earendil-works/pi-roam/v1/worker";
 import type { CompactionSettings } from "./contract.ts";
+import {
+	completeDedicated,
+	type DedicatedDeps,
+	DedicatedUnavailableError,
+	summaryMaxTokens,
+} from "./dedicated-models.ts";
 
 export type CompactionInput = Parameters<CompactionHooks["beforeCompact"]>[0];
 export type CompactionDecision = { readonly kind: "summary"; readonly summary: string } | undefined;
@@ -61,15 +59,11 @@ export async function routeCompaction(
 	context: Context,
 	settings: CompactionSettings,
 	warn: WarningSink = (message) => console.warn(`[pi-roam-compaction-model] ${message}`),
+	dedicated?: DedicatedDeps,
 ): Promise<CompactionDecision> {
 	const choice = settings.model;
 	if (settings.mode !== "dedicated" || choice === null || !settings.reasons.includes(compaction.reason))
 		return undefined;
-	const selected = api.models.getModel(choice.provider, choice.model);
-	if (selected === undefined) {
-		warn(`Dedicated compaction model ${choice.provider}/${choice.model} is unavailable; using the main model.`);
-		return undefined;
-	}
 	const agent = await api.agent(context);
 	if (
 		agent.model?.provider === choice.provider &&
@@ -78,17 +72,28 @@ export async function routeCompaction(
 	)
 		return undefined;
 
+	const messages = summaryMessages(compaction);
 	try {
-		const message = await api.models.completeSimple(
-			selected,
-			{ messages: summaryMessages(compaction) },
-			{
-				cacheRetention: "none",
-				maxTokens: summaryMaxTokens(selected),
-				signal: context.abortSignal,
-				...(choice.thinking === "off" ? {} : { reasoning: choice.thinking }),
-			},
-		);
+		const selected = api.models.getModel(choice.provider, choice.model);
+		const message =
+			selected !== undefined
+				? await api.models.completeSimple(
+						selected,
+						{ messages },
+						{
+							cacheRetention: "none",
+							maxTokens: summaryMaxTokens(selected),
+							signal: context.abortSignal,
+							...(choice.thinking === "off" ? {} : { reasoning: choice.thinking }),
+						},
+					)
+				: dedicated !== undefined
+					? await completeDedicated(choice, messages, context, dedicated)
+					: undefined;
+		if (message === undefined) {
+			warn(`Dedicated compaction model ${choice.provider}/${choice.model} is unavailable; using the main model.`);
+			return undefined;
+		}
 		context.abortSignal?.throwIfAborted();
 		const summary = summaryText(message);
 		if (summary === undefined) {
@@ -101,11 +106,17 @@ export async function routeCompaction(
 	} catch (error) {
 		// Cancellation belongs to the compaction, not to model availability: never start a second request after Stop.
 		if (context.abortSignal?.aborted === true) throw error;
-		warn(
-			`Dedicated compaction model ${choice.provider}/${choice.model} failed; using the main model. ${
-				error instanceof Error ? error.message : String(error)
-			}`,
-		);
+		if (error instanceof DedicatedUnavailableError) {
+			warn(
+				`Dedicated compaction model ${choice.provider}/${choice.model} is unavailable (${error.message}); using the main model.`,
+			);
+		} else {
+			warn(
+				`Dedicated compaction model ${choice.provider}/${choice.model} failed; using the main model. ${
+					error instanceof Error ? error.message : String(error)
+				}`,
+			);
+		}
 		return undefined;
 	}
 }
@@ -169,11 +180,6 @@ function contentText(
 function truncate(text: string, maxChars: number): string {
 	if (text.length <= maxChars) return text;
 	return `${text.slice(0, maxChars)}\n\n[... ${text.length - maxChars} more characters truncated]`;
-}
-
-function summaryMaxTokens(model: Model<Api>): number {
-	const nativeBudget = Math.floor(0.8 * DEFAULT_COMPACTION_POLICY.reserveTokens);
-	return model.maxTokens > 0 ? Math.min(nativeBudget, model.maxTokens) : nativeBudget;
 }
 
 /** A clean text-only stop is a summary; truncation, tool calls, errors, and empty answers fall back. */

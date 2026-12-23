@@ -46,6 +46,8 @@ A dedicated-model failure returns control to Pi Roam's native compaction task, w
 
 If the selected model and thinking level are identical to the conversation's, the plugin leaves the request to native compaction directly.
 
+The dedicated model does not have to be a model in use in the session: when it is absent from the harness's `Models`, the plugin resolves it from the model providers the session's agents may Use (via `WorkerDefinitions`, `ModelProviderCode` and the provider's `authorize`).
+
 The dedicated model's context window must be large enough for the serialized conversation. If it cannot handle the request, fallback applies.
 
 Avoid running another plugin that returns a summary from Durable's `CompactionTask.beforeCompact` hook for the same conversations. Durable uses the first explicit hook decision.
