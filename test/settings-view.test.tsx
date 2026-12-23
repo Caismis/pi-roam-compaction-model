@@ -63,6 +63,40 @@ describe("settings menu", () => {
 		await waitFor(() => assert.deepEqual(stored.value.reasons, ["threshold", "overflow"]));
 	});
 
+	it("edits custom threshold in follow-main mode without choosing a model", async () => {
+		assert.equal(
+			page.screen.queryByRole("switch", { name: /Custom compaction threshold/ })?.getAttribute("aria-checked"),
+			"false",
+		);
+		const toggle = page.screen.getByRole("switch", { name: /Custom compaction threshold/ });
+		await page.user.click(toggle);
+		await waitFor(() => assert.equal(stored.value.customThreshold?.enabled, true));
+
+		const inputs = page.screen.getAllByRole("textbox");
+		assert.equal(inputs.length, 2);
+		const percentInput = inputs[1]!;
+
+		// Out-of-range percent shows an error and disables Save.
+		await page.user.clear(percentInput);
+		await page.user.type(percentInput, "150");
+		assert.ok(await page.screen.findByText("Enter a whole number from 1 to 100."));
+		const disabledSave = page.screen.getByRole("button", { name: "Save" }) as HTMLButtonElement;
+		assert.equal(disabledSave.disabled, true);
+
+		// Valid percent saves on Enter; tokens stay at their default and no model is chosen.
+		await page.user.clear(percentInput);
+		await page.user.type(percentInput, "20");
+		await page.user.type(percentInput, "{enter}");
+		await waitFor(() => assert.equal(stored.value.customThreshold?.percent, 20));
+		assert.equal(stored.value.customThreshold?.tokens, FIRST_SETTINGS.customThreshold?.tokens);
+		assert.equal(stored.value.mode, "follow-main");
+		assert.equal(stored.value.model, null);
+
+		await page.user.click(toggle);
+		await waitFor(() => assert.equal(stored.value.customThreshold?.enabled, false));
+		assert.equal(page.screen.queryAllByRole("textbox").length, 0);
+	});
+
 	it("is read-only without Edit", async () => {
 		page.behavior.setTicks(settingsThing, ["read"]);
 		await waitFor(() => assert.equal(page.screen.queryByRole("button", { name: /Follow main model/ }), null));

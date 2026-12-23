@@ -2,7 +2,7 @@
 
 import { defineFacet } from "@earendil-works/pi-roam/v1";
 import { thingServer } from "@earendil-works/pi-roam/v1/server";
-import { CompactionSettings, CompactionSettingsKind, FIRST_SETTINGS } from "./contract.ts";
+import { CompactionSettings, CompactionSettingsKind, FIRST_SETTINGS, withCustomThreshold } from "./contract.ts";
 import { compactionPlugin } from "./plugin.ts";
 
 const StoredSettings = compactionPlugin.thingValue(CompactionSettingsKind, "stored-settings", {
@@ -19,13 +19,14 @@ export default defineFacet((host) => {
 			return {
 				settings: () => stored.value,
 				setFields: async (fields, ctx) => {
-					let written = stored.value.value;
+					let written = withCustomThreshold(stored.value.value);
 					await stored.update((current) => {
-						const next = { ...current, ...fields };
+						const next = withCustomThreshold({ ...current, ...fields });
 						written = {
 							mode: next.mode,
 							model: next.model === null ? null : { ...next.model },
 							reasons: [...next.reasons],
+							customThreshold: next.customThreshold,
 						};
 						return written;
 					}, ctx);
@@ -34,7 +35,7 @@ export default defineFacet((host) => {
 			};
 		},
 		making: async ({ thing, input }, ctx) => {
-			await StoredSettings.start(thing, input.settings, ctx);
+			await StoredSettings.start(thing, withCustomThreshold(input.settings), ctx);
 		},
 	});
 });

@@ -22,6 +22,20 @@ const SIMPLIFIED_CHINESE = {
 	thresholdDescription: "上下文接近窗口上限时触发的后台或阻塞压缩。",
 	overflow: "溢出恢复",
 	overflowDescription: "请求超出上下文窗口后，重试前的压缩。",
+	customThreshold: "自定义压缩阈值",
+	customThresholdDescription:
+		"上下文达到指定的 token 量或主模型上下文窗口的百分比（两者取较低值）时触发压缩。百分比按当前会话主模型自动计算，无需指定模型。",
+	thresholdTokens: "上下文量（tokens）",
+	thresholdTokensDescription: "触发阈值对应的固定 token 量，最小为 1。",
+	thresholdPercent: "上下文百分比（%）",
+	thresholdPercentDescription: "触发阈值占当前主模型上下文窗口的百分比，范围 1–100。",
+	customThresholdNote:
+		"两者取较低值生效；触发后的摘要模型仍由上方压缩模型与生效范围决定，关闭开关即恢复 Pi 原生阈值。",
+	customThresholdReadOnly: (tokens: number, percent: number) =>
+		`当前自定义阈值：${tokens} tokens 或 ${percent}%（取较低者）。`,
+	positiveInteger: "请输入大于 0 的整数。",
+	percentRange: "请输入 1–100 之间的整数。",
+	save: "保存",
 	loading: "正在读取压缩模型设置…",
 	unavailable: "当前无法读取压缩模型设置。",
 	saveFailed: "无法保存压缩模型设置，请重试。",
@@ -50,6 +64,20 @@ export const messages = compactionPlugin.messages({
 		thresholdDescription: "Background or blocking compaction as the context approaches its window limit.",
 		overflow: "Overflow recovery",
 		overflowDescription: "Compaction before retrying a request that exceeded the context window.",
+		customThreshold: "Custom compaction threshold",
+		customThresholdDescription:
+			"Trigger compaction at the lower of a fixed token count and a percentage of the main model's context window. The percentage uses the current main model automatically; no model needs to be chosen.",
+		thresholdTokens: "Context size (tokens)",
+		thresholdTokensDescription: "Fixed token count for the trigger threshold; at least 1.",
+		thresholdPercent: "Context percentage (%)",
+		thresholdPercentDescription: "Percentage of the current main model's context window, from 1 to 100.",
+		customThresholdNote:
+			"The lower of the two triggers. The compaction model and Applies to settings above still decide which model writes the summary. Turn the switch off to restore Pi's native thresholds.",
+		customThresholdReadOnly: (tokens: number, percent: number) =>
+			`Current custom threshold: ${tokens} tokens or ${percent}% (whichever is lower).`,
+		positiveInteger: "Enter a positive whole number.",
+		percentRange: "Enter a whole number from 1 to 100.",
+		save: "Save",
 		loading: "Loading compaction model settings…",
 		unavailable: "Compaction model settings are unavailable right now.",
 		saveFailed: "Couldn't save the compaction model settings. Try again.",

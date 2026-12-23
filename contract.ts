@@ -3,7 +3,9 @@
 import {
 	admin,
 	arr,
+	bool,
 	editor,
+	int,
 	method,
 	nul,
 	obj,
@@ -23,17 +25,50 @@ export type CompactionReason = Static<typeof CompactionReason>;
 export const CompactionMode = oneOf("follow-main", "dedicated");
 export type CompactionMode = Static<typeof CompactionMode>;
 
+/**
+ * Custom compaction threshold: compacts once the context reaches either `tokens` or `percent` of the current main
+ * model's context window, whichever comes first (the lower of the two). Needs no model of its own.
+ */
+export const CustomThresholdSettings = obj({
+	enabled: bool(),
+	tokens: int({ min: 1 }),
+	percent: int({ min: 1, max: 100 }),
+});
+export type CustomThresholdSettings = Static<typeof CustomThresholdSettings>;
+
+export const FIRST_CUSTOM_THRESHOLD: CustomThresholdSettings = {
+	enabled: false,
+	tokens: 100_000,
+	percent: 80,
+};
+
 export const CompactionSettings = obj({
 	mode: CompactionMode,
 	model: union([ModelChoice, nul()]),
 	reasons: arr(CompactionReason),
+	// Optional in the stored schema so settings saved before 0.2.0 still validate; filled by `withCustomThreshold`.
+	customThreshold: opt(CustomThresholdSettings),
 });
 export type CompactionSettings = Static<typeof CompactionSettings>;
+
+export type ResolvedCompactionSettings = CompactionSettings & { customThreshold: CustomThresholdSettings };
+
+/** Settings with `customThreshold` filled in (older stored values leave it out). */
+export function withCustomThreshold(settings: CompactionSettings): ResolvedCompactionSettings {
+	const custom = settings.customThreshold;
+	return {
+		mode: settings.mode,
+		model: settings.model,
+		reasons: settings.reasons,
+		customThreshold: custom === undefined ? { ...FIRST_CUSTOM_THRESHOLD } : { ...custom },
+	};
+}
 
 export const CompactionSettingsFields = {
 	mode: opt(CompactionMode),
 	model: opt(union([ModelChoice, nul()])),
 	reasons: opt(arr(CompactionReason)),
+	customThreshold: opt(CustomThresholdSettings),
 };
 export type CompactionSettingsFields = Partial<CompactionSettings>;
 
@@ -41,6 +76,7 @@ export const FIRST_SETTINGS: CompactionSettings = {
 	mode: "follow-main",
 	model: null,
 	reasons: ["manual", "threshold", "overflow"],
+	customThreshold: { ...FIRST_CUSTOM_THRESHOLD },
 };
 
 /** One seeded settings value at Pi, inherited by sessions below it. */

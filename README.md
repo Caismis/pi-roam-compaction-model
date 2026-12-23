@@ -8,6 +8,7 @@ A native Pi Roam plugin that routes context compaction to a dedicated model and 
 - **Dedicated model**: uses Pi's model picker and an independent thinking level for summarization.
 - **Automatic fallback**: returns control to native compaction when the selected model is missing, authentication fails, the request fails, or the response is not a valid text summary.
 - **Trigger filters**: independently enable manual, automatic-threshold, and overflow-recovery compaction.
+- **Custom compaction threshold**: optionally trigger compaction at the lower of a fixed token count and a percentage of the current main model's context window, without choosing a threshold model.
 - **Settings-menu UI**: configured from your Pi Roam settings, not from a conversation command.
 - **Localization**: English and Simplified Chinese (`zh-CN` and `zh-Hans`).
 - **No credential storage**: requests use the model providers and credentials already configured in Pi Roam.
@@ -38,7 +39,15 @@ Then apply the plugin changes and restart any running session workers when Pi as
 
 Turning all three reasons off pauses routing while preserving the model selection.
 
+To use a custom compaction threshold (in either model mode):
+
+1. Turn on **Custom compaction threshold**.
+2. Set **Context size (tokens)** and **Context percentage (%)** (1–100), then press Enter or **Save**.
+3. Pi compacts once the context passes the lower of the two thresholds for the current main model's context window. Changing the main model recomputes the percentage automatically.
+
 ## Behavior
+
+With **Custom compaction threshold** on, the plugin contributes a threshold-only `compaction.modelOverrides` entry for the main model to Pi's `HarnessSettings` (`reserveTokens = contextWindow - min(tokens, floor(contextWindow * percent / 100))`, `backgroundTokens: 0`, leaving native `keepRecentTokens` and enabled policy intact). Threshold compaction then runs through Durable's native `threshold` compaction and honors the plugin's **Applies to** routing (`threshold` reason). Models other than the main model keep Pi's native threshold policy. Turning the switch off removes the override entirely.
 
 Pi Roam still selects the compaction range, preserves recent context, and places the resulting summary. In dedicated mode this plugin replaces only the summarization request.
 

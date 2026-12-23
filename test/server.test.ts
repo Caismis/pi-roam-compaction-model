@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { BACKGROUND_CONTEXT as context, until } from "@earendil-works/pi-roam/v1";
 import type { ProviderId } from "@earendil-works/pi-roam/v1/providers";
 import { ids, type KindServer, kindServer, within } from "@earendil-works/pi-roam/v1/testing";
-import { CompactionSettingsKind, FIRST_SETTINGS } from "../contract.ts";
+import { CompactionSettingsKind, FIRST_CUSTOM_THRESHOLD, FIRST_SETTINGS, withCustomThreshold } from "../contract.ts";
 import { compactionPlugin } from "../plugin.ts";
 import server from "../server.ts";
 
@@ -33,6 +33,33 @@ describe("settings storage", () => {
 			assert.deepEqual(filtered.model, MODEL);
 			assert.deepEqual(filtered.reasons, ["manual"]);
 			await until(ref.settings!, (value) => value.reasons.length === 1, within("the settings write", ctx));
+		});
+	});
+
+	it("merges custom threshold fields and fills defaults for settings without them", async () => {
+		assert.deepEqual(
+			withCustomThreshold({ mode: "follow-main", model: null, reasons: ["manual"] }).customThreshold,
+			FIRST_CUSTOM_THRESHOLD,
+		);
+		const workspace = await k.workspace(ids.session("settings-threshold"));
+		const thing = await k.thingIn(workspace, "Compaction model", { settings: FIRST_SETTINGS });
+		const ann = await k.person("Ann", workspace);
+		await k.holding(ann, workspace, thing, async (ref, ctx) => {
+			assert.deepEqual(ref.settings?.value, FIRST_SETTINGS);
+			const custom = { enabled: true, tokens: 40_000, percent: 60 };
+			const updated = await ref.setFields!({ customThreshold: custom }, ctx);
+			assert.deepEqual(updated.customThreshold, custom);
+			assert.equal(updated.mode, "follow-main");
+			assert.deepEqual(updated.reasons, ["manual", "threshold", "overflow"]);
+
+			const afterMode = await ref.setFields!({ mode: "dedicated" }, ctx);
+			assert.equal(afterMode.mode, "dedicated");
+			assert.deepEqual(afterMode.customThreshold, custom);
+			await until(
+				ref.settings!,
+				(value) => value.customThreshold?.tokens === 40_000,
+				within("the threshold write", ctx),
+			);
 		});
 	});
 

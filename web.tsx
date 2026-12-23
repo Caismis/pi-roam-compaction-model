@@ -1,11 +1,13 @@
 // The personal settings-menu section. It edits the seeded server value at Pi; no conversation command or thing page is registered.
 
+import { Button } from "@earendil-works/elanor-react";
 import { defineFacet, idOf, PI_WORKSPACE, Translations } from "@earendil-works/pi-roam/v1";
 import type { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
 import { ModelProvider, type ProviderId, type ProviderRows } from "@earendil-works/pi-roam/v1/providers";
 import {
 	CompressIcon,
 	ErrorLine,
+	InputRow,
 	PickRow,
 	RowList,
 	RowNote,
@@ -18,12 +20,14 @@ import {
 } from "@earendil-works/pi-roam/v1/web";
 import { type PreferenceSectionProps, preferenceSection } from "@earendil-works/pi-roam/v1/web/preferences";
 import { ModelPicker } from "@earendil-works/pi-roam/v1/web/providers";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import {
 	type CompactionMode,
 	type CompactionReason,
 	type CompactionSettingsFields,
 	CompactionSettingsKind,
+	type CustomThresholdSettings,
+	withCustomThreshold,
 } from "./contract.ts";
 import { messages } from "./messages.ts";
 import { compactionPlugin } from "./plugin.ts";
@@ -130,9 +134,121 @@ export function CompactionModelSection(_props: PreferenceSectionProps) {
 			) : null}
 			{settings.mode === "dedicated" && offered.kind === "failed" ? <RowNote>{offered.error}</RowNote> : null}
 			{settings.mode === "dedicated" && offered.kind === "unavailable" ? <RowNote>{offered.why}</RowNote> : null}
+			<CustomThresholdBlock
+				value={withCustomThreshold(settings).customThreshold}
+				disabled={edit === undefined}
+				onSave={(customThreshold) => update({ customThreshold })}
+			/>
 			<ErrorLine text={action.error} />
 		</div>
 	);
+}
+
+function CustomThresholdBlock({
+	value,
+	disabled,
+	onSave,
+}: {
+	readonly value: CustomThresholdSettings;
+	readonly disabled: boolean;
+	onSave: (next: CustomThresholdSettings) => void;
+}) {
+	const { t } = useMessages(messages);
+	return (
+		<>
+			<RowList>
+				<SwitchRow
+					checked={value.enabled}
+					data={{ "data-compaction-custom-threshold": "" }}
+					description={t("customThresholdDescription")}
+					disabled={disabled}
+					label={t("customThreshold")}
+					onChange={(enabled) => onSave({ ...value, enabled })}
+				/>
+				{value.enabled && !disabled ? (
+					<>
+						<ThresholdNumberRow
+							field="tokens"
+							label={t("thresholdTokens")}
+							description={t("thresholdTokensDescription")}
+							value={value.tokens}
+							onSave={(tokens) => onSave({ ...value, tokens })}
+						/>
+						<ThresholdNumberRow
+							field="percent"
+							label={t("thresholdPercent")}
+							description={t("thresholdPercentDescription")}
+							value={value.percent}
+							onSave={(percent) => onSave({ ...value, percent })}
+						/>
+					</>
+				) : null}
+			</RowList>
+			{value.enabled ? (
+				<RowNote>
+					{disabled ? t("customThresholdReadOnly", value.tokens, value.percent) : t("customThresholdNote")}
+				</RowNote>
+			) : null}
+		</>
+	);
+}
+
+/** Numeric threshold field: edits a draft, commits on Enter or Save, keeps the draft if invalid or unsaved. */
+function ThresholdNumberRow({
+	field,
+	label,
+	description,
+	value,
+	onSave,
+}: {
+	readonly field: "tokens" | "percent";
+	readonly label: string;
+	readonly description: string;
+	readonly value: number;
+	onSave: (next: number) => void;
+}) {
+	const { t } = useMessages(messages);
+	const [draft, setDraft] = useState<string | undefined>(undefined);
+	const shown = draft ?? String(value);
+	const dirty = draft !== undefined && draft.trim() !== String(value);
+	const problem = !dirty ? undefined : problemOf(field, draft ?? "", t);
+	const commit = () => {
+		if (!dirty || problem !== undefined || draft === undefined) return;
+		onSave(Number(draft.trim()));
+	};
+	return (
+		<>
+			<InputRow
+				data={{ [`data-compaction-threshold-${field}`]: "" }}
+				description={description}
+				label={label}
+				value={shown}
+				onChange={setDraft}
+				onSubmit={commit}
+				end={
+					dirty ? (
+						<Button data-compaction-threshold-save={field} disabled={problem !== undefined} onClick={commit}>
+							{t("save")}
+						</Button>
+					) : undefined
+				}
+			/>
+			{problem === undefined ? null : <li>{problem}</li>}
+		</>
+	);
+}
+
+function problemOf(
+	field: "tokens" | "percent",
+	raw: string,
+	t: (key: "positiveInteger" | "percentRange") => string,
+): string | undefined {
+	const text = raw.trim();
+	if (!/^\d+$/.test(text)) return field === "percent" ? t("percentRange") : t("positiveInteger");
+	const value = Number(text);
+	if (!Number.isSafeInteger(value) || value < 1) return field === "percent" ? t("percentRange") : t("positiveInteger");
+	if (field === "percent" && value > 100) return t("percentRange");
+	return undefined;
 }
 
 type ProviderModels =

@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.2.0]
+
+### Added
+
+- Custom compaction threshold: an optional switch that triggers compaction at the lower of a fixed token count and a percentage of the current main model's context window, without choosing a model for the threshold. Works alongside either compaction model mode and keeps Pi's native threshold policy when turned off.
+
 ## [0.1.1]
 
 ### Fixed

@@ -1,6 +1,6 @@
 {
 	"name": "pi-roam-compaction-model",
-	"version": "0.1.1",
+	"version": "0.2.0",
 	"description": "Choose a dedicated Pi Roam compaction model with automatic fallback to the conversation's main model.",
 	"license": "MIT",
 	"repository": {
